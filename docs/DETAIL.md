@@ -1,5 +1,7 @@
 # Step meter
 
+English ｜ [中文](DETAIL.zh-CN.md)
+
 A DSH *turn* can contain many *steps*. Each assistant message that carries tool
 calls ends a step, its tool batch runs, and the loop opens the next step with
 the results. Cost therefore accrues per step, but the model normally only sees

@@ -59,6 +59,21 @@ function texts(messages) {
 }
 
 /**
+ * A real meter *line*, as the plugin injects it — not merely any text that
+ * mentions `[meter]`.
+ *
+ * The plugin's one-sentence system prompt also contains the token `[meter]`,
+ * so a bare `includes('[meter]')` would count the prompt as a delivered line
+ * and make the first-step assertion fail on a correct plugin. Lines always
+ * start with `[meter]` and carry a position, so anchor on that.
+ * @param {string} text - a joined request.
+ * @returns {string[]} the meter lines it contains.
+ */
+function meterLines(text) {
+  return text.split('\n').filter(line => /^\[meter\](?:\s|$)/.test(line.trimStart()))
+}
+
+/**
  * A scripted provider: each call returns the next programmed turn, and reports
  * usage that grows the way a real multi-step turn does.
  */
@@ -250,22 +265,22 @@ assert.equal(steps[0].data.turn, steps[2].data.turn, 'all three steps belong to 
 assert.equal(adapter.requests.length, 3, 'three model requests were made')
 
 const step1Text = adapter.requests[0].join('\n')
-assert.ok(!step1Text.includes('[meter]'), 'the first step of the session receives no meter')
+assert.equal(meterLines(step1Text).length, 0, 'the first step of the session receives no meter')
 
 const step2Text = adapter.requests[1].join('\n')
 const step3Text = adapter.requests[2].join('\n')
-assert.ok(step2Text.includes('[meter]'), 'the second step receives a meter line')
-assert.ok(step3Text.includes('[meter]'), 'the third step receives a meter line')
+assert.equal(meterLines(step2Text).length, 1, 'the second step receives exactly one meter line')
+assert.equal(meterLines(step3Text).length, 2, 'the third step receives exactly two meter lines')
 
 // Each closed step contributes exactly one line, and lines stay in history
 // afterwards: step 2's prompt carries step 1's line, step 3's carries both.
-assert.equal(step2Text.match(/\[meter\]/g).length, 1, 'one closed step, one line')
-assert.equal(step3Text.match(/\[meter\]/g).length, 2, 'two closed steps, two lines')
+assert.equal(step2Text.match(/\[meter\] turn /g).length, 1, 'one closed step, one line')
+assert.equal(step3Text.match(/\[meter\] turn /g).length, 2, 'two closed steps, two lines')
 assert.equal(step3Text.match(/\[meter\] turn 1 step 1 /g).length, 1, 'step 1 is reported once')
 assert.equal(step3Text.match(/\[meter\] turn 1 step 2 /g).length, 1, 'step 2 is reported once')
 
-const meter2 = step2Text.split('\n').find(line => line.includes('[meter]'))
-const meter3 = step3Text.split('\n').filter(line => line.includes('[meter]')).at(-1)
+const meter2 = meterLines(step2Text).at(-1)
+const meter3 = meterLines(step3Text).at(-1)
 console.log('\n--- the meter line the model actually received ---')
 console.log('step 2 prompt:', meter2)
 console.log('step 3 prompt:', meter3)
@@ -404,7 +419,7 @@ await agent2.whenIdle()
 
 // Turn 1 closed. Nothing consumed its line, because no step followed.
 assert.equal(adapter2.requests.length, 1, 'turn 1 made one request')
-assert.ok(!adapter2.requests[0].join('\n').includes('[meter]'), 'no meter during the very first step')
+assert.equal(meterLines(adapter2.requests[0].join('\n')).length, 0, 'no meter during the very first step')
 
 ctx2.agents.get(agentId).followup({
   id: 'wake-b',
@@ -416,7 +431,7 @@ await agent2.whenIdle()
 
 assert.equal(adapter2.requests.length, 2, 'turn 2 made one request')
 const turn2Text = adapter2.requests[1].join('\n')
-assert.ok(turn2Text.includes('[meter]'), 'the held line was delivered in the next turn')
+assert.equal(turn2Text.includes('[meter] turn 1 step 1'), true, 'the held line was delivered in the next turn')
 assert.match(turn2Text, /\[meter\] turn 1 step 1 \|/, 'it still reports the step it measured')
 console.log('ok - a line measured at a turn boundary is delivered in the next turn')
 

@@ -1,5 +1,7 @@
 # dsh-step-meter
 
+English ｜ [中文](README.zh-CN.md)
+
 One measurement per model **step**, one line in the next prompt. Nothing else.
 
 ``` 
@@ -50,4 +52,4 @@ node test/resources.test.mjs
 MIT — see [LICENSE](LICENSE).
 
 See [docs/DETAIL.md](docs/DETAIL.md) for the measured fields, the delivery
-rules, and the verification commands.
+rules, and the verification commands. 中文详解：[docs/DETAIL.zh-CN.md](docs/DETAIL.zh-CN.md).

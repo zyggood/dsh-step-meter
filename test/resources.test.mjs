@@ -36,11 +36,33 @@ for (const lang of ['en', 'zh']) {
 
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const files = manifest.files
-for (const required of ['index.js', 'lib', 'cordis.patch.yml', 'locale/*.json', 'docs', 'icon.svg']) {
+for (const required of ['index.js', 'lib', 'cordis.patch.yml', 'locale/*.json', 'docs', 'icon.svg', 'README.zh-CN.md', 'LICENSE']) {
   if (!files.includes(required)) throw new Error(`package.json files is missing ${required}`)
 }
 // Every runtime file must be reachable from the package root by a declaration.
-for (const declared of ['index.js', 'lib/meter.js', 'cordis.patch.yml', 'locale/en.json', 'locale/zh.json', 'docs/DETAIL.md', 'icon.svg']) {
+for (const declared of ['index.js', 'lib/meter.js', 'cordis.patch.yml', 'locale/en.json', 'locale/zh.json', 'docs/DETAIL.md', 'docs/DETAIL.zh-CN.md', 'icon.svg', 'README.zh-CN.md', 'LICENSE']) {
   statSync(join(root, declared))
 }
+
+// Each locale must document itself in its own language, and the two detail
+// pages must link to each other so neither is a dead end.
+const localizedDetail = new Map([['en', 'docs/DETAIL.md'], ['zh', 'docs/DETAIL.zh-CN.md']])
+for (const [lang, expected] of localizedDetail) {
+  const locale = JSON.parse(readFileSync(join(root, 'locale', `${lang}.json`), 'utf8'))
+  if (locale.meta.detail !== expected) {
+    throw new Error(`locale/${lang}.json points at ${locale.meta.detail}, expected ${expected}`)
+  }
+}
+const pages = {
+  'docs/DETAIL.md': 'docs/DETAIL.zh-CN.md',
+  'docs/DETAIL.zh-CN.md': 'docs/DETAIL.md',
+  'README.md': 'README.zh-CN.md',
+  'README.zh-CN.md': 'README.md',
+}
+for (const [page, counterpart] of Object.entries(pages)) {
+  const text = readFileSync(join(root, page), 'utf8')
+  const name = counterpart.slice(counterpart.lastIndexOf('/') + 1)
+  if (!text.includes(`](${name})`)) throw new Error(`${page} does not link to ${name}`)
+}
 console.log('ok - the manifest declares every runtime file the bundle ships')
+console.log('ok - zh/en docs are both present, locale-routed, and cross-linked')
