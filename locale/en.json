@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Step meter",
+    "description": "Measures context occupancy, cumulative tokens, and elapsed time after every model step, then hands the model one line before its next request.",
+    "detail": "docs/DETAIL.md"
+  }
+}

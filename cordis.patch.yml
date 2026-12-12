@@ -1,0 +1,4 @@
+# dsh-step-meter: one Host-only plugin row, no preset, no tools, no prompt changes.
+- insert:
+    - id: step-meter
+      name: dsh-step-meter

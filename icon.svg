@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Step meter">
+  <title>Step meter</title>
+  <!-- A three-bar reading, the last one filled: measurement per step. -->
+  <g fill="none" stroke="#5B7A99" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 25.5V17"/>
+    <path d="M18 25.5V11.5"/>
+    <path d="M24 25.5V20.5"/>
+  </g>
+  <rect x="9" y="27.4" width="18" height="2.8" rx="1.4" fill="#5B7A99"/>
+</svg>
