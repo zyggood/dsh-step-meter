@@ -68,7 +68,26 @@ function emptyState() {
     stepStartedAt: undefined,
     lastContextTokens: undefined,
     pending: undefined,
+    logChecked: false,
   }
+}
+
+/**
+ * Extract the `context X` token count from a previously delivered `[meter]` line.
+ * @param {object} event - a `user/message` event with `source.kind === 'step-meter'`.
+ * @returns {number | undefined}
+ */
+function parseMeterContextTokens(event) {
+  const blocks = event?.data?.content
+  if (!Array.isArray(blocks)) return undefined
+  for (const block of blocks) {
+    if (block?.type !== 'text' || typeof block.text !== 'string') continue
+    const match = block.text.match(/\|\s*context\s+([\d,]+)/)
+    if (!match) continue
+    const parsed = Number(match[1].replaceAll(',', ''))
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return undefined
 }
 
 /**
@@ -167,6 +186,78 @@ export function apply(ctx) {
     return found
   }
 
+  /**
+   * Recover an undelivered final `step/end` measurement and the prior
+   * `lastContextTokens` baseline from the durable log when a fresh `Session`
+   * instance is created on resume (`session/load` / process restart).
+   *
+   * Bounded: walks backwards at most `MAX_RECOVERY_SCAN` events and stops as
+   * soon as it reaches a previously delivered `step-meter` notice.
+   *
+   * @param {object} session - the live session.
+   * @param {SessionState} state - its in-memory state record.
+   * @param {boolean} allowPending - true on `agent/pre-step`, false inside `step/end`.
+   */
+  function recoverAfterReload(session, state, allowPending) {
+    if (state.logChecked) return
+    state.logChecked = true
+    if (typeof session?.eventAt !== 'function' || typeof session.seq !== 'number' || session.seq <= 0) {
+      return
+    }
+
+    const MAX_RECOVERY_SCAN = 512
+    const stopAt = Math.max(0, session.seq - MAX_RECOVERY_SCAN)
+    /** @type {object | undefined} */
+    let undeliveredStepEnd
+    /** @type {number | undefined} */
+    let priorContextTokens
+
+    for (let cursor = session.seq - 1; cursor >= stopAt; cursor -= 1) {
+      const event = session.eventAt(cursor)
+      if (event === undefined) break
+      if (event.type === 'user/message' && event.data?.source?.kind === 'step-meter') {
+        const parsed = parseMeterContextTokens(event)
+        if (parsed !== undefined) priorContextTokens = parsed
+        break
+      }
+      if (event.type === 'step/end' && undeliveredStepEnd === undefined) {
+        undeliveredStepEnd = event
+      }
+    }
+
+    if (state.lastContextTokens === undefined && priorContextTokens !== undefined) {
+      state.lastContextTokens = priorContextTokens
+    }
+
+    if (!allowPending || state.pending !== undefined || undeliveredStepEnd === undefined) {
+      return
+    }
+
+    const data = undeliveredStepEnd.data ?? {}
+    const fromSeq = typeof undeliveredStepEnd.seq === 'number' ? undeliveredStepEnd.seq : session.seq
+    const clocks = recoverStartTimes(session, fromSeq)
+    const closedAt = typeof undeliveredStepEnd.time === 'number' ? undeliveredStepEnd.time : undefined
+    /** @type {Record<string, number>} */
+    const reading = {}
+    if (typeof data.turn === 'number') reading.turn = data.turn
+    if (typeof data.step === 'number') reading.step = data.step
+    const metrics = readMetrics(ctx, session)
+    Object.assign(reading, metrics)
+    if (typeof metrics.contextTokens === 'number' && Number.isFinite(metrics.contextTokens)) {
+      if (typeof state.lastContextTokens === 'number') {
+        reading.contextDelta = metrics.contextTokens - state.lastContextTokens
+      }
+      state.lastContextTokens = metrics.contextTokens
+    }
+    if (closedAt !== undefined && clocks.stepStartedAt !== undefined) {
+      reading.stepElapsedMs = Math.max(0, closedAt - clocks.stepStartedAt)
+    }
+    if (closedAt !== undefined && clocks.turnStartedAt !== undefined) {
+      reading.turnElapsedMs = Math.max(0, closedAt - clocks.turnStartedAt)
+    }
+    state.pending = formatMeter(reading)
+  }
+
   // `session/event` is the post-commit append feed. `step/end` is appended
   // after the step's assistant message and tool results, so by the time this
   // listener runs the step's usage is durable and the projections hold it.
@@ -190,6 +281,12 @@ export function apply(ctx) {
         break
       default:
         return
+    }
+
+    // Recover prior `lastContextTokens` if this session was resumed before a
+    // `pre-step` fired, while never creating a duplicate pending line here.
+    if (!state.logChecked) {
+      recoverAfterReload(session, state, false)
     }
 
     // A step that closed without a start clock means this plugin mounted after
@@ -234,8 +331,11 @@ export function apply(ctx) {
     const session = sessionOf(payload?.agent)
     if (session === undefined) return decision
 
-    const state = states.get(session)
-    const line = state?.pending
+    const state = stateOf(session)
+    if (!state.logChecked) {
+      recoverAfterReload(session, state, true)
+    }
+    const line = state.pending
     if (line === undefined) return decision
 
     // An empty waking turn spends no model call — the loop closes the turn
