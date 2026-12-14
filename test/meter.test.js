@@ -695,3 +695,95 @@ test('the session store is used when the agent does not expose its session', asy
   assert.equal(decision.messages.length, 2)
   assert.match(decision.messages[1].content[0].text, /turn 2 step 2/)
 })
+
+test('resumed session (session/load) recovers undelivered final step/end and contextDelta baseline', async () => {
+  const now = 1_700_000_000_000
+  let projected = 84_000
+  const log = [
+    sessionEvent('turn/start', { turn: 1 }, now - 50_000, 0),
+    sessionEvent('step/start', { turn: 1, step: 1 }, now - 50_000, 1),
+    sessionEvent('step/end', { turn: 1, step: 1 }, now - 40_000, 2),
+    sessionEvent('step/start', { turn: 1, step: 2 }, now - 40_000, 3),
+    sessionEvent(
+      'user/message',
+      {
+        id: 'm-1',
+        role: 'user',
+        content: [{ type: 'text', text: '[meter] turn 1 step 1 | context 79,000 / 1,048,576 tokens | step 10s (turn 10s).' }],
+        source: { kind: 'step-meter', form: 'notice', summary: 'step meter' },
+      },
+      now - 39_900,
+      4,
+    ),
+    sessionEvent('step/end', { turn: 1, step: 2 }, now - 30_000, 5),
+    sessionEvent('turn/end', { turn: 1, reason: { kind: 'completed' } }, now - 29_900, 6),
+    sessionEvent('turn/start', { turn: 2 }, now - 1_000, 7),
+    sessionEvent('step/start', { turn: 2, step: 1 }, now - 900, 8),
+  ]
+
+  // Fresh Session instance simulating ACP `session/load` / process restart (empty WeakMap)
+  const resumedSession = { id: 'session-resumed', seq: log.length, eventAt: index => log[index] }
+  const { ctx, emit, waterfall } = fakeContext()
+  ctx.sessionProjections = {
+    snapshot: () => ({ asOfSeq: resumedSession.seq, values: { contextPressure: { projectedTokens: projected, contextWindow: 1_048_576 } } }),
+  }
+  ctx.tokenMeter = emptyMeter
+  apply(ctx)
+
+  // Turn 2 Step 1 should recover and deliver the held Turn 1 Step 2 meter with +5,000 delta
+  const d1 = await waterfall(
+    'agent/pre-step',
+    { agent: fakeAgent(resumedSession), turn: 2, step: 1 },
+    async () => ({ kind: 'enter', messages: [{ id: 'u2', role: 'user', content: [] }] }),
+  )
+  assert.equal(d1.messages.length, 2)
+  const line1 = d1.messages[1].content[0].text
+  assert.match(line1, /\[meter\] turn 1 step 2/)
+  assert.ok(line1.includes('context 84,000 (+5,000) / 1,048,576 tokens'), `unexpected line: ${line1}`)
+  assert.ok(line1.includes('step 10s (turn 20s)'), `unexpected timing: ${line1}`)
+
+  // Turn 2 Step 1 closes -> Turn 2 Step 2 should compute delta against 84,000
+  projected = 86_500
+  const t2s1End = sessionEvent('step/end', { turn: 2, step: 1 }, now, 9)
+  log.push(t2s1End)
+  resumedSession.seq = log.length
+  await emit('session/event', resumedSession, t2s1End)
+
+  const d2 = await waterfall(
+    'agent/pre-step',
+    { agent: fakeAgent(resumedSession), turn: 2, step: 2 },
+    async () => ({ kind: 'enter', messages: [{ id: 'u3', role: 'user', content: [] }] }),
+  )
+  assert.equal(d2.messages.length, 2)
+  assert.ok(d2.messages[1].content[0].text.includes('context 86,500 (+2,500) / 1,048,576 tokens'))
+})
+
+test('resumed session with already-delivered meter does not re-inject on next turn', async () => {
+  const now = 1_700_000_000_000
+  const log = [
+    sessionEvent('turn/start', { turn: 1 }, now - 20_000, 0),
+    sessionEvent('step/start', { turn: 1, step: 1 }, now - 20_000, 1),
+    sessionEvent('step/end', { turn: 1, step: 1 }, now - 15_000, 2),
+    sessionEvent(
+      'user/message',
+      {
+        id: 'm-1',
+        role: 'user',
+        content: [{ type: 'text', text: '[meter] turn 1 step 1 | context 12,000 / 1,048,576 tokens.' }],
+        source: { kind: 'step-meter', form: 'notice', summary: 'step meter' },
+      },
+      now - 14_900,
+      3,
+    ),
+  ]
+  const resumedSession = { id: 'session-already-delivered', seq: log.length, eventAt: index => log[index] }
+  const { ctx, waterfall } = fakeContext()
+  apply(ctx)
+
+  const decision = await waterfall(
+    'agent/pre-step',
+    { agent: fakeAgent(resumedSession), turn: 2, step: 1 },
+    async () => ({ kind: 'enter', messages: [{ id: 'w', role: 'user', content: [] }] }),
+  )
+  assert.equal(decision.messages.length, 1)
+})
