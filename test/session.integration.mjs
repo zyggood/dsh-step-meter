@@ -37,6 +37,12 @@ const { SessionProjectionRegistry } = require('@deepseek-ai/dsh-session-projecti
 const { TokenMeter } = require('@deepseek-ai/dsh-token-meter')
 const { SystemPrompt } = require('@deepseek-ai/dsh-system-prompt')
 const { ToolsService } = require('@deepseek-ai/dsh-tools')
+let toolRegistryNative
+try {
+  toolRegistryNative = require('@deepseek-ai/dsh-tool-registry-native')
+} catch {
+  // Older DSH releases bundle the native tool registry inside ToolsService.
+}
 const { AgentRegistry } = require('@deepseek-ai/dsh-agent')
 const { AgentLoop } = require('@deepseek-ai/dsh-agent-loop')
 const { LlmAdapter, LlmRuntime } = require('@deepseek-ai/dsh-llm')
@@ -158,6 +164,7 @@ async function boot() {
   ctx.plugin(TokenMeter)
   ctx.plugin(SystemPrompt)
   ctx.plugin(ToolsService)
+  if (toolRegistryNative) ctx.plugin(toolRegistryNative)
   ctx.plugin(AgentRegistry)
   ctx.plugin(LlmRuntime)
   ctx.plugin(AgentLoop, { agents: [] })
@@ -226,11 +233,10 @@ adapter.responses = [
   },
 ]
 
-const agent = await ctx.agentLoop.create(
-  SessionId('step-meter-integration'),
-  { provider: 'scripted', model: 'scripted-model' },
-  {},
-)
+const { agent } = await ctx.agents.create({
+  sessionId: SessionId('step-meter-integration'),
+  agentOptions: { provider: 'scripted', model: 'scripted-model' },
+})
 
 // The turn needs a waking prompt; `followup` opens one, `inject` would wait
 // forever for a turn nobody started.
@@ -358,7 +364,7 @@ assert.equal(meterMessages[0].data.role, 'user')
 
 // Nothing else was touched: no tool named by the plugin, no prompt section.
 assert.equal(ctx.tools.get('step-meter'), undefined, 'the plugin registers no tool')
-const toolNames = ctx.tools.schemas().map(schema => schema.name)
+const toolNames = (typeof ctx.tools.schemas === 'function' ? ctx.tools.schemas() : ctx.tools.getAll()).map(schema => schema.name)
 assert.deepEqual(toolNames, ['probe'], 'the tool surface is unchanged')
 
 // ---- the log survives a reload ------------------------------------------
@@ -408,7 +414,10 @@ adapter2.responses = [
   },
 ]
 
-const agent2 = await ctx2.agentLoop.create(agentId, { provider: 'scripted', model: 'scripted-model' }, {})
+const { agent: agent2 } = await ctx2.agents.create({
+  sessionId: agentId,
+  agentOptions: { provider: 'scripted', model: 'scripted-model' },
+})
 ctx2.agents.get(agentId).followup({
   id: 'wake-a',
   role: 'user',
@@ -448,7 +457,10 @@ adapter3.responses = [
     finish: { kind: 'stop' },
   },
 ]
-const agent3 = await ctx3.agentLoop.create(idleId, { provider: 'scripted', model: 'scripted-model' }, {})
+const { agent: agent3 } = await ctx3.agents.create({
+  sessionId: idleId,
+  agentOptions: { provider: 'scripted', model: 'scripted-model' },
+})
 await agent3.whenIdle()
 assert.equal(adapter3.requests.length, 0, 'an agent with no wake spends no model call')
 const idleSession = ctx3.sessions.get(idleId)
