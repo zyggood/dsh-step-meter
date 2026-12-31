@@ -20,7 +20,15 @@ explaining `[meter]` (which presets with `complete: true` skip automatically).
 
 ## Install
 
-In DSH, open **Plugins** → **Install bundle** and point it at this repository:
+Install via CLI (recommended):
+
+```sh
+dsh plugin --profile web add dsh-step-meter
+# GitHub fallback:
+dsh plugin --profile web add github:zyggood/dsh-step-meter
+```
+
+Or in DSH, open **Plugins** → **Install bundle** and point it at this repository:
 
 ```
 github:zyggood/dsh-step-meter
@@ -53,3 +61,7 @@ MIT — see [LICENSE](LICENSE).
 
 See [docs/DETAIL.md](docs/DETAIL.md) for the measured fields, the delivery
 rules, and the verification commands. 中文详解：[docs/DETAIL.zh-CN.md](docs/DETAIL.zh-CN.md).
+
+## DSH Plugin Listing Authorization
+
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。

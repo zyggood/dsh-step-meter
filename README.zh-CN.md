@@ -20,7 +20,15 @@ preset 会自动跳过这句）。
 
 ## 安装
 
-在 DSH 里打开 **插件** → **安装 bundle**，填这个仓库：
+推荐通过 CLI 安装：
+
+```sh
+dsh plugin --profile web add dsh-step-meter
+# GitHub 源：
+dsh plugin --profile web add github:zyggood/dsh-step-meter
+```
+
+或者在 DSH 里打开 **插件** → **安装 bundle**，填这个仓库：
 
 ```
 github:zyggood/dsh-step-meter
@@ -53,3 +61,7 @@ MIT —— 见 [LICENSE](LICENSE)。
 
 测了哪些字段、什么时机投递、怎么验证，见
 [中文详解](docs/DETAIL.zh-CN.md) ｜ [English](docs/DETAIL.md)。
+
+## DSH Plugin 收录声明
+
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
